@@ -749,4 +749,26 @@ class ConnectionTest extends TestCase
         $connection->transactional(static function (): void {
         });
     }
+
+    public function testRollBackDecrementsNestingLevelWhenSavepointRollbackFails(): void
+    {
+        $connection = new class (['memory' => true], new Driver\SQLite3\Driver()) extends Connection {
+            public function rollbackSavepoint(string $savepoint): void
+            {
+                throw new ConnectionException('SAVEPOINT does not exist');
+            }
+        };
+
+        $connection->beginTransaction();
+        $connection->beginTransaction();
+        self::assertSame(2, $connection->getTransactionNestingLevel());
+
+        $this->expectException(ConnectionException::class);
+
+        try {
+            $connection->rollBack();
+        } finally {
+            self::assertSame(1, $connection->getTransactionNestingLevel());
+        }
+    }
 }
